@@ -426,7 +426,7 @@ jobs:
             fi
           done
           ipa_name="YouTubePlus_${YT_VERSION}_${YTL_VERSION}.ipa"
-          cyan -i youtube.ipa -o "$ipa_name" -uwesf "${tweaks[@]}" -n "$DISPLAY_NAME" -b "$BUNDLE_ID"
+          cyan -i youtube.ipa -o "$ipa_name" -uwsf "${tweaks[@]}" -n "$DISPLAY_NAME" -b "$BUNDLE_ID"
           echo "IPA_NAME=$ipa_name" >> "$GITHUB_ENV"
 
       - name: Create a Draft Release
