@@ -1,0 +1,110 @@
+name: Build Tweaks Only (DEB)
+
+on:
+  workflow_dispatch:
+    inputs:
+      youpro:
+        description: "Build YouPro"
+        type: boolean
+        default: true
+      isponsorblock:
+        description: "Build iSponsorBlock"
+        type: boolean
+        default: true
+      demc:
+        description: "Build DontEatMyContent"
+        type: boolean
+        default: true
+      ytlowcontrastmode:
+        description: "Build YTLowContrastMode"
+        type: boolean
+        default: true
+      ythold:
+        description: "Build YTHoldForSpeed"
+        type: boolean
+        default: true
+      volumeboost:
+        description: "Build VolumeBoostYT"
+        type: boolean
+        default: true
+      nativeshare:
+        description: "Build YTNativeShare"
+        type: boolean
+        default: true
+      youpip:
+        description: "Build YouPiP"
+        type: boolean
+        default: true
+      ytuhd:
+        description: "Build YTUHD"
+        type: boolean
+        default: true
+      ryd:
+        description: "Build Return YouTube Dislikes"
+        type: boolean
+        default: true
+      ytabconfig:
+        description: "Build YTABConfig"
+        type: boolean
+        default: true
+      youquality:
+        description: "Build YouQuality"
+        type: boolean
+        default: true
+      youchoose:
+        description: "Build YouChooseQuality"
+        type: boolean
+        default: true
+      yougetcaption:
+        description: "Build YouGetCaption"
+        type: boolean
+        default: true
+      ytweaks:
+        description: "Build YTweaks"
+        type: boolean
+        default: true
+      youspeed:
+        description: "Build YouSpeed"
+        type: boolean
+        default: true
+      youmute:
+        description: "Build YouMute"
+        type: boolean
+        default: true
+      youloop:
+        description: "Build YouLoop"
+        type: boolean
+        default: true
+      opensafari:
+        description: "Build Open in YouTube Safari Extension"
+        type: boolean
+        default: true
+      pleasedontstopthemusic:
+        description: "Build PleaseDontStopTheMusic"
+        type: boolean
+        default: true
+
+jobs:
+  call-build-tweaks:
+    uses: ./.github/workflows/_build_tweaks.yml
+    with:
+      youpro: ${{ inputs.youpro }}
+      isponsorblock: ${{ inputs.isponsorblock }}
+      demc: ${{ inputs.demc }}
+      ytlowcontrastmode: ${{ inputs.ytlowcontrastmode }}
+      ythold: ${{ inputs.ythold }}
+      volumeboost: ${{ inputs.volumeboost }}
+      nativeshare: ${{ inputs.nativeshare }}
+      youpip: ${{ inputs.youpip }}
+      ytuhd: ${{ inputs.ytuhd }}
+      ryd: ${{ inputs.ryd }}
+      ytabconfig: ${{ inputs.ytabconfig }}
+      youquality: ${{ inputs.youquality }}
+      youchoose: ${{ inputs.youchoose }}
+      yougetcaption: ${{ inputs.yougetcaption }}
+      ytweaks: ${{ inputs.ytweaks }}
+      youspeed: ${{ inputs.youspeed }}
+      youmute: ${{ inputs.youmute }}
+      youloop: ${{ inputs.youloop }}
+      opensafari: ${{ inputs.opensafari }}
+      pleasedontstopthemusic: ${{ inputs.pleasedontstopthemusic }}
