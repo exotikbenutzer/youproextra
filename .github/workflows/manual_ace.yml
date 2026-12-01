@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       ytlite:
-        description: "Build YTLite (mrdrvt99/YTL)"
+        description: "Build YTKACE"
         type: boolean
         default: true
       youpro:
@@ -223,21 +223,7 @@ jobs:
           nativeshare_commit: ${{ steps.commit_hashes.outputs.nativeshare }}
           youfixplaybackissues_commit: ${{ steps.commit_hashes.outputs.youfixplaybackissues }}
           pleasedontstopthemusic_commit: ${{ steps.commit_hashes.outputs.pleasedontstopthemusic }}
-
-      - name: Clone and Build YTLite
-        if: inputs.ytlite == true
-        run: |
-          git clone --quiet --depth=1 https://github.com/mrdrvt99/YTL.git
-          cd YTL
-          ctl=DEBIAN/control
-          version="$(grep '^Version:' "$ctl" | awk '{print $2}' | tr -d '\r\n' | tr -c 'A-Za-z0-9._+~-' '_')"
-          if [ -z "$version" ]; then
-            echo "::error::Could not read the version from $ctl"
-            exit 1
-          fi
-          echo "YTL_VERSION=$version" >> "$GITHUB_ENV"
-          chmod -R 755 .
-          dpkg-deb --root-owner-group -Zgzip --build . ${{ github.workspace }}/ytlite.deb
+  
 
       - name: Build YTVideoOverlay
         if: steps.cache_tweaks.outputs.cache_ytvo_hit != 'true'
