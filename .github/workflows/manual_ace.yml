@@ -97,7 +97,7 @@ concurrency:
 
 jobs:
   build-tweaks:
-    name: Build Tweaks and YTLite DEBs
+    name: Build Tweaks and YTKACE DEBs
     runs-on: xcode-27
     timeout-minutes: 120
     permissions:
