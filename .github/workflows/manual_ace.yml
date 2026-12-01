@@ -3,7 +3,7 @@ name: Build All Tweaks + YTLite (DEB)
 on:
   workflow_dispatch:
     inputs:
-      ytlite:
+      ytkace:
         description: "Build YTKACE"
         type: boolean
         default: true
@@ -149,6 +149,21 @@ jobs:
           }
           download "https://github.com/inoahdev/tbd/releases/download/2.2/tbd-mac" /usr/local/bin/tbd
           chmod +x /usr/local/bin/tbd
+
+      - name: Clone and Build YTKACE
+        if: inputs.ytkace == true
+        run: |
+          git clone --quiet --depth=1 https://github.com/itzzace/ytkace.git
+          cd ytkace
+          if [ -f control ]; then ctl=control; else ctl=DEBIAN/control; fi
+          version="$(grep '^Version:' "$ctl" | awk '{print $2}' | tr -d '\r\n' | tr -c 'A-Za-z0-9._+~-' '_')"
+          if [ -z "$version" ]; then
+            echo "::error::Could not read the version from $ctl"
+            exit 1
+          fi
+          echo "YTKACE_VERSION=$version" >> "$GITHUB_ENV"
+          make clean package DEBUG=0 FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless
+          mv packages/*.deb ${{ github.workspace }}/ytkace.deb
 
       - name: Clone Open in YouTube (Safari Extension)
         if: inputs.opensafari == true
