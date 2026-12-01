@@ -1,0 +1,13 @@
+    - name: Clone and Build YTKACE
+        run: |
+          git clone --quiet --depth=1 https://github.com/itzzace/ytkace.git
+          cd ytkace
+          if [ -f control ]; then ctl=control; else ctl=DEBIAN/control; fi
+          version="$(grep '^Version:' "$ctl" | awk '{print $2}' | tr -d '\r\n' | tr -c 'A-Za-z0-9._+~-' '_')"
+          if [ -z "$version" ]; then
+            echo "::error::Could not read the version from $ctl"
+            exit 1
+          fi
+          echo "YTKACE_VERSION=$version" >> "$GITHUB_ENV"
+          make clean package DEBUG=0 FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless
+          mv packages/*.deb ${{ github.workspace }}/ytkace.deb
