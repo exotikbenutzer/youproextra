@@ -435,12 +435,26 @@ jobs:
           IPA_NAME: ${{ env.IPA_NAME }}
         run: |
           set -euo pipefail
+
           if [ -z "$IPA_NAME" ] || [ ! -f "$IPA_NAME" ]; then
             echo "::error::IPA bulunamadi: ${IPA_NAME:-bos}"
             exit 1
           fi
-          curl -fL -o ipapatch "https://github.com/asdfzxcvbn/ipapatch/releases/download/${IPAPATCH_VERSION}/ipapatch.linux-amd64"
-          chmod +x ipapatch
+
+          rm -rf ipapatch ipapatch_src
+          if curl -fsSL "https://github.com/asdfzxcvbn/ipapatch/releases/download/${IPAPATCH_VERSION}/ipapatch.darwin-arm64" -o ipapatch && file ipapatch | grep -qi "Mach-O.*arm64"; then
+            chmod +x ipapatch
+          else
+            rm -f ipapatch
+            if ! command -v go >/dev/null 2>&1; then
+              brew install --quiet go
+            fi
+            git clone --depth 1 --branch "${IPAPATCH_VERSION}" https://github.com/asdfzxcvbn/ipapatch.git ipapatch_src
+            (cd ipapatch_src && go build -o ../ipapatch .)
+            chmod +x ipapatch
+          fi
+
+          file ipapatch
           ./ipapatch --version
           ./ipapatch --input "$IPA_NAME" --inplace --noconfirm
           
