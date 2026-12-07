@@ -551,108 +551,110 @@ jobs:
 
           IPA_URL_1="https://github.com/${GITHUB_REPOSITORY}/releases/download/${ASSET_TAG}/${IPA_ASSET_1}"
           IPA_URL_2="https://github.com/${GITHUB_REPOSITORY}/releases/download/${ASSET_TAG}/${IPA_ASSET_2}"
-
           MANIFEST_URL_1="https://github.com/${GITHUB_REPOSITORY}/releases/download/${ASSET_TAG}/manifest_1.plist"
           MANIFEST_URL_2="https://github.com/${GITHUB_REPOSITORY}/releases/download/${ASSET_TAG}/manifest_2.plist"
-
           OTA_LINK_1="itms-services://?action=download-manifest&url=${MANIFEST_URL_1}"
           OTA_LINK_2="itms-services://?action=download-manifest&url=${MANIFEST_URL_2}"
 
-          APP_BUNDLE_ID="${BUNDLE_ID:-com.google.ios.youtube}"
-          APP_TITLE_1="${DISPLAY_NAME:-YouTube} (Cihaz 1)"
-          APP_TITLE_2="${DISPLAY_NAME:-YouTube} (Cihaz 2)"
-          SRC_IPA_NAME="${IPA_NAME:-YouTubePlus.ipa}"
+          export IPA_URL_1 IPA_URL_2 OTA_LINK_1 OTA_LINK_2
 
-          write_manifest() {
-            local out_file="$1"
-            local ipa_url="$2"
-            local title_val="$3"
-
-            cat <<'EOF' > "$out_file"
-            <?xml version="1.0" encoding="UTF-8"?>
-            <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-            <plist version="1.0">
-            <dict>
-              <key>items</key>
-              <array>
-                <dict>
-                  <key>assets</key>
-                  <array>
-                    <dict>
-                      <key>kind</key>
-                      <string>software-package</string>
-                      <key>url</key>
-                      <string>__IPA_URL__</string>
-                    </dict>
-                  </array>
-                  <key>metadata</key>
+          cat <<'PYEOF' > generate_ota.py
+          import html
+          import os
+          
+          bundle_id_raw = os.environ.get("BUNDLE_ID") or "com.google.ios.youtube"
+          display_name_raw = os.environ.get("DISPLAY_NAME") or "YouTube"
+          ipa_name_raw = os.environ.get("IPA_NAME") or "YouTubePlus.ipa"
+          
+          ipa_url_1 = html.escape(os.environ["IPA_URL_1"], quote=True)
+          ipa_url_2 = html.escape(os.environ["IPA_URL_2"], quote=True)
+          ota_link_1 = os.environ["OTA_LINK_1"]
+          ota_link_2 = os.environ["OTA_LINK_2"]
+          
+          bundle_id_xml = html.escape(bundle_id_raw, quote=True)
+          
+          def build_manifest(out_path: str, ipa_url: str, title_text: str) -> None:
+              title_xml = html.escape(title_text, quote=True)
+              content = f"""<?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>items</key>
+            <array>
+              <dict>
+                <key>assets</key>
+                <array>
                   <dict>
-                    <key>bundle-identifier</key>
-                    <string>__BUNDLE_ID__</string>
-                    <key>bundle-version</key>
-                    <string>1.0</string>
                     <key>kind</key>
-                    <string>software</string>
-                    <key>title</key>
-                    <string>__APP_TITLE__</string>
+                    <string>software-package</string>
+                    <key>url</key>
+                    <string>{ipa_url}</string>
                   </dict>
+                </array>
+                <key>metadata</key>
+                <dict>
+                  <key>bundle-identifier</key>
+                  <string>{bundle_id_xml}</string>
+                  <key>bundle-version</key>
+                  <string>1.0</string>
+                  <key>kind</key>
+                  <string>software</string>
+                  <key>title</key>
+                  <string>{title_xml}</string>
                 </dict>
-              </array>
-            </dict>
-            </plist>
-            EOF
-            
-                        python3 -c '
-            import html, sys
-            src_path, dst_path, ipa_url, b_id, title = sys.argv[1:]
-            with open(src_path, "r", encoding="utf-8") as f:
-                data = f.read()
-            data = (data
-                .replace("__IPA_URL__", html.escape(ipa_url, quote=True))
-                .replace("__BUNDLE_ID__", html.escape(b_id, quote=True))
-                .replace("__APP_TITLE__", html.escape(title, quote=True)))
-            with open(dst_path, "w", encoding="utf-8") as f:
-                f.write(data)
-            ' "$out_file" "$out_file" "$ipa_url" "$APP_BUNDLE_ID" "$title_val"
-                      }
-            
-                      write_manifest "manifest_1.plist" "$IPA_URL_1" "$APP_TITLE_1"
-                      write_manifest "manifest_2.plist" "$IPA_URL_2" "$APP_TITLE_2"
-            
-                      gh release upload "$ASSET_TAG" manifest_1.plist manifest_2.plist --clobber --repo "$GITHUB_REPOSITORY"
-            
-                      DRAFT_NUM="1"
-                      while gh release view "ytl-draft-${DRAFT_NUM}" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; do
-                        DRAFT_NUM="$((DRAFT_NUM + 1))"
-                      done
-            
-                      NOTES_FILE="$RUNNER_TEMP/draft_notes.md"
-                      cat <<EOF > "$NOTES_FILE"
-            ### 📱 OTA Kurulum Bağlantıları (2 Cihaz)
-            
-            **1. Cihaz (1. Sertifika):**
-            \`${OTA_LINK_1}\`
-            
-            **2. Cihaz (2. Sertifika):**
-            \`${OTA_LINK_2}\`
-            
-            - **Kaynak IPA:** ${SRC_IPA_NAME}
-            - **Bundle ID:** ${APP_BUNDLE_ID}
-            EOF
-            
-                      gh release create "ytl-draft-${DRAFT_NUM}" \
-                        --repo "$GITHUB_REPOSITORY" \
-                        --draft \
-                        --title "${DISPLAY_NAME:-YouTube} Draft #${DRAFT_NUM}" \
-                        --notes-file "$NOTES_FILE"
-            
-                      {
-                        echo "### 📝 Taslak Release Oluşturuldu"
-                        echo ""
-                        echo "**1. Cihaz Linki:** \`${OTA_LINK_1}\`"
-                        echo ""
-                        echo "**2. Cihaz Linki:** \`${OTA_LINK_2}\`"
-                      } >> "$GITHUB_STEP_SUMMARY"
+              </dict>
+            </array>
+          </dict>
+          </plist>
+          """
+              with open(out_path, "w", encoding="utf-8") as f:
+                  f.write(content)
+          
+          build_manifest("manifest_1.plist", ipa_url_1, f"{display_name_raw} (Cihaz 1)")
+          build_manifest("manifest_2.plist", ipa_url_2, f"{display_name_raw} (Cihaz 2)")
+          
+          notes_path = os.environ["RUNNER_TEMP"] + "/draft_notes.md"
+          notes_content = f"""### 📱 OTA Kurulum Bağlantıları (2 Cihaz)
+          
+          **1. Cihaz (1. Sertifika):**
+          `{ota_link_1}`
+          
+          **2. Cihaz (2. Sertifika):**
+          `{ota_link_2}`
+          
+          - **Kaynak IPA:** {ipa_name_raw}
+          - **Bundle ID:** {bundle_id_raw}
+          """
+          with open(notes_path, "w", encoding="utf-8") as f:
+              f.write(notes_content)
+          PYEOF
+          
+                    python3 generate_ota.py
+                    test -s manifest_1.plist
+                    test -s manifest_2.plist
+                    test -s "$RUNNER_TEMP/draft_notes.md"
+          
+                    gh release upload "$ASSET_TAG" manifest_1.plist manifest_2.plist --clobber --repo "$GITHUB_REPOSITORY"
+          
+                    DRAFT_NUM="1"
+                    while gh release view "ytl-draft-${DRAFT_NUM}" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; do
+                      DRAFT_NUM="$((DRAFT_NUM + 1))"
+                    done
+          
+                    gh release create "ytl-draft-${DRAFT_NUM}" \
+                      --repo "$GITHUB_REPOSITORY" \
+                      --draft \
+                      --title "${DISPLAY_NAME:-YouTube} Draft #${DRAFT_NUM}" \
+                      --notes-file "$RUNNER_TEMP/draft_notes.md"
+
+          {
+            echo "### 📝 Taslak Release Oluşturuldu"
+            echo ""
+            echo "**1. Cihaz Linki:** \`${OTA_LINK_1}\`"
+            echo ""
+            echo "**2. Cihaz Linki:** \`${OTA_LINK_2}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+          
       - name: Job Summary
         run: |
           {
