@@ -428,8 +428,9 @@ jobs:
           ipa_name="YTKACE_${YT_VERSION}_${YTKACE_VERSION}.ipa"
           cyan -i youtube.ipa -o "$ipa_name" -uwsf "${tweaks[@]}" -n "$DISPLAY_NAME" -b "$BUNDLE_ID"
           echo "IPA_NAME=$ipa_name" >> "$GITHUB_ENV"
-
-- name: Patch IPA for sideloading (zxPluginsInject)
+          
+        
+          - name: Patch IPA for sideloading (ipapatch / zxPluginsInject)
         env:
           IPAPATCH_VERSION: v2.1.3
           IPA_NAME: ${{ env.IPA_NAME }}
