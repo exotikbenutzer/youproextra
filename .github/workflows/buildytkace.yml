@@ -458,20 +458,172 @@ jobs:
           ./ipapatch --version
           ./ipapatch --input "$IPA_NAME" --inplace --noconfirm
           
-      - name: Create a Draft Release
+      - name: Sign IPA with zsign
+        env:
+          P12_BASE64: ${{ secrets.P12_BASE64 }}
+          P12_PASSWORD: ${{ secrets.P12_PASSWORD }}
+          PROVISION_BASE64: ${{ secrets.PROVISION_BASE64 }}
+          BUNDLE_ID: ${{ inputs.bundle_id }}
+          DISPLAY_NAME: ${{ inputs.display_name }}
+          IPA_NAME: ${{ env.IPA_NAME }}
+        run: |
+          set -euo pipefail
+
+          TARGET_IPA="${IPA_NAME:-}"
+          if [ -z "$TARGET_IPA" ] || [ ! -f "$TARGET_IPA" ]; then
+            TARGET_IPA="$(ls -t *.ipa 2>/dev/null | head -n 1 || true)"
+          fi
+
+          if [ -z "$TARGET_IPA" ] || [ ! -f "$TARGET_IPA" ]; then
+            echo "::error::Imzalanacak .ipa dosyasi bulunamadi!"
+            exit 1
+          fi
+
+          if ! command -v zsign >/dev/null 2>&1; then
+            brew install --quiet zsign
+          fi
+
+          printf '%s' "$P12_BASE64" | tr -d '[:space:]' | base64 --decode > cert.p12
+          printf '%s' "$PROVISION_BASE64" | tr -d '[:space:]' | base64 --decode > profile.mobileprovision
+
+          test -s cert.p12
+          test -s profile.mobileprovision
+
+          zsign \
+            -k cert.p12 \
+            -p "$P12_PASSWORD" \
+            -m profile.mobileprovision \
+            -b "$BUNDLE_ID" \
+            -n "$DISPLAY_NAME" \
+            -o signed.ipa \
+            "$TARGET_IPA"
+
+          test -s signed.ipa
+          rm -f cert.p12 profile.mobileprovision
+          echo "SIGNED_IPA_READY=1" >> "$GITHUB_ENV"  
+
+      - name: Publish OTA Assets and Create Draft Release
         env:
           GH_TOKEN: ${{ github.token }}
+          BUNDLE_ID: ${{ inputs.bundle_id }}
+          DISPLAY_NAME: ${{ inputs.display_name }}
+          IPA_NAME: ${{ env.IPA_NAME }}
         run: |
-          i=1
-          while gh release view "ytkace-ipa${i}" --repo "$GITHUB_REPOSITORY" &>/dev/null; do
-            i=$(( i + 1 ))
-          done
-          gh release create "ytkace-ipa${i}" \
-            --repo "$GITHUB_REPOSITORY" \
-            --title "${IPA_NAME%.ipa}" \
-            --draft \
-            "$IPA_NAME"
+          set -euo pipefail
 
+          if [ ! -s signed.ipa ]; then
+            echo "::error::signed.ipa bulunamadi!"
+            exit 1
+          fi
+
+          ASSET_TAG="ota-assets"
+          IPA_ASSET="YouTubePlus_Signed.ipa"
+          cp signed.ipa "$IPA_ASSET"
+
+          if gh release view "$ASSET_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$ASSET_TAG" "$IPA_ASSET" --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$ASSET_TAG" "$IPA_ASSET" \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "OTA Signed Assets" \
+              --notes "Public HTTPS assets for OTA manifest.plist"
+          fi
+
+          IPA_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${ASSET_TAG}/${IPA_ASSET}"
+          MANIFEST_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${ASSET_TAG}/manifest.plist"
+          OTA_LINK="itms-services://?action=download-manifest&url=${MANIFEST_URL}"
+
+          export IPA_URL MANIFEST_URL OTA_LINK
+
+          python3 - <<'PYEOF'
+             import html
+             import os
+
+            ipa_url = html.escape(os.environ["IPA_URL"], quote=True)
+            bundle_id_raw = os.environ.get("BUNDLE_ID") or "com.google.ios.youtube"
+            display_name_raw = os.environ.get("DISPLAY_NAME") or "YouTube"
+            ipa_name_raw = os.environ.get("IPA_NAME") or "YouTubePlus_Signed.ipa"
+            ota_link = os.environ["OTA_LINK"]
+
+          bundle_id_xml = html.escape(bundle_id_raw, quote=True)
+          display_name_xml = html.escape(display_name_raw, quote=True)
+          
+          manifest_xml = f"""<?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>items</key>
+            <array>
+              <dict>
+                <key>assets</key>
+                <array>
+                  <dict>
+                    <key>kind</key>
+                    <string>software-package</string>
+                    <key>url</key>
+                    <string>{ipa_url}</string>
+                  </dict>
+                </array>
+                <key>metadata</key>
+                <dict>
+                  <key>bundle-identifier</key>
+                  <string>{bundle_id_xml}</string>
+                  <key>bundle-version</key>
+                  <string>1.0</string>
+                  <key>kind</key>
+                  <string>software</string>
+                  <key>title</key>
+                  <string>{display_name_xml}</string>
+                </dict>
+              </dict>
+            </array>
+          </dict>
+          </plist>
+          """
+          
+          with open("manifest.plist", "w", encoding="utf-8") as f:
+              f.write(manifest_xml)
+          
+          notes_md = f"""### 📱 OTA Kurulum Bağlantısı
+          Safari üzerinden doğrudan açın:
+          
+          `{ota_link}`
+          
+          - **IPA:** {ipa_name_raw}
+          - **Bundle ID:** {bundle_id_raw}
+          - **Uygulama Adı:** {display_name_raw}
+          """
+          
+          with open("draft_notes.md", "w", encoding="utf-8") as f:
+              f.write(notes_md)
+          PYEOF
+          
+                    test -s manifest.plist
+                    test -s draft_notes.md
+          
+                    gh release upload "$ASSET_TAG" manifest.plist --clobber --repo "$GITHUB_REPOSITORY"
+          
+                    DRAFT_NUM=1
+                    while gh release view "ytl-draft-${DRAFT_NUM}" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; do
+                      DRAFT_NUM=$((DRAFT_NUM + 1))
+                    done
+          
+                    gh release create "ytl-draft-${DRAFT_NUM}" \
+                      --repo "$GITHUB_REPOSITORY" \
+                      --draft \
+                      --title "${DISPLAY_NAME:-YouTube} Draft #${DRAFT_NUM}" \
+                      --notes-file draft_notes.md
+          
+                    {
+                      echo "### 📝 Taslak Release Oluşturuldu"
+                      echo ""
+                      echo "Safari'de açacağınız OTA bağlantısı:"
+                      echo ""
+                      echo "\`${OTA_LINK}\`"
+                    } >> "$GITHUB_STEP_SUMMARY"
+          
+
+        
       - name: Job Summary
         run: |
           {
