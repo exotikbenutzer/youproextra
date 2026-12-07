@@ -429,6 +429,28 @@ jobs:
           cyan -i youtube.ipa -o "$ipa_name" -uwsf "${tweaks[@]}" -n "$DISPLAY_NAME" -b "$BUNDLE_ID"
           echo "IPA_NAME=$ipa_name" >> "$GITHUB_ENV"
 
+- name: Patch IPA for sideloading (zxPluginsInject)
+        env:
+          IPAPATCH_VERSION: v2.1.3
+          IPA_NAME: ${{ env.IPA_NAME }}
+        run: |
+          if [ ! -f "$IPA_NAME" ]; then
+            echo "::error::IPA dosyasi bulunamadi: $IPA_NAME"
+            exit 1
+          fi
+
+          DYLIB_FILE="$(find "${{ github.workspace }}" -maxdepth 2 -name "*zxPluginsInject*.dylib" | head -n 1)"
+          if [ -z "$DYLIB_FILE" ] || [ ! -f "$DYLIB_FILE" ]; then
+            echo "::error::zxPluginsInject dylib bulunamadi!"
+            exit 1
+          fi
+
+          curl -fL -o ipapatch \
+            "https://github.com/asdfzxcvbn/ipapatch/releases/download/${IPAPATCH_VERSION}/ipapatch.linux-amd64"
+          chmod +x ipapatch
+          ./ipapatch --version
+          ./ipapatch --input "$IPA_NAME" --inplace --noconfirm
+          
       - name: Create a Draft Release
         env:
           GH_TOKEN: ${{ github.token }}
