@@ -520,13 +520,6 @@ jobs:
           IPA_ASSET="YouTubePlus_Signed.ipa"
           cp signed.ipa "$IPA_ASSET"
 
-          xml_escape() {
-            printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g' -e 's/"/\&quot;/g'
-          }
-
-          SAFE_BUNDLE_ID="$(xml_escape "${BUNDLE_ID:-com.google.ios.youtube}")"
-          SAFE_DISPLAY_NAME="$(xml_escape "${DISPLAY_NAME:-YouTube}")"
-
           if gh release view "$ASSET_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$ASSET_TAG" "$IPA_ASSET" --clobber --repo "$GITHUB_REPOSITORY"
           else
@@ -538,75 +531,91 @@ jobs:
 
           IPA_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${ASSET_TAG}/${IPA_ASSET}"
           MANIFEST_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${ASSET_TAG}/manifest.plist"
+          OTA_LINK="itms-services://?action=download-manifest&url=${MANIFEST_URL}"
 
-          cat <<EOF > manifest.plist
-            <?xml version="1.0" encoding="UTF-8"?>
-            <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-            <plist version="1.0">
-            <dict>
-              <key>items</key>
-              <array>
-                <dict>
-                  <key>assets</key>
-                  <array>
-                    <dict>
-                      <key>kind</key>
-                      <string>software-package</string>
-                      <key>url</key>
-                      <string>${IPA_URL}</string>
-                    </dict>
-                  </array>
-                  <key>metadata</key>
+          APP_BUNDLE_ID="${BUNDLE_ID:-com.google.ios.youtube}"
+          APP_TITLE="${DISPLAY_NAME:-YouTube}"
+          SRC_IPA_NAME="${IPA_NAME:-$IPA_ASSET}"
+
+          cat <<'EOF' > manifest.plist
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>items</key>
+            <array>
+              <dict>
+                <key>assets</key>
+                <array>
                   <dict>
-                    <key>bundle-identifier</key>
-                    <string>${SAFE_BUNDLE_ID}</string>
-                    <key>bundle-version</key>
-                    <string>1.0</string>
                     <key>kind</key>
-                    <string>software</string>
-                    <key>title</key>
-                    <string>${SAFE_DISPLAY_NAME}</string>
+                    <string>software-package</string>
+                    <key>url</key>
+                    <string>__IPA_URL__</string>
                   </dict>
+                </array>
+                <key>metadata</key>
+                <dict>
+                  <key>bundle-identifier</key>
+                  <string>__BUNDLE_ID__</string>
+                  <key>bundle-version</key>
+                  <string>1.0</string>
+                  <key>kind</key>
+                  <string>software</string>
+                  <key>title</key>
+                  <string>__APP_TITLE__</string>
                 </dict>
-              </array>
-            </dict>
-            </plist>
-            EOF
-            
-                      gh release upload "$ASSET_TAG" manifest.plist --clobber --repo "$GITHUB_REPOSITORY"
-            
-                      OTA_LINK="itms-services://?action=download-manifest&url=${MANIFEST_URL}"
-            
-                      DRAFT_NUM=1
-                      while gh release view "ytl-draft-${DRAFT_NUM}" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; do
-                        DRAFT_NUM=$((DRAFT_NUM + 1))
-                      done
-            
-                      NOTES_FILE="$RUNNER_TEMP/draft_notes.md"
-                      cat <<EOF > "$NOTES_FILE"
-            ### 📱 OTA Kurulum Bağlantısı
-            Safari üzerinden açın:
-            
-            \`${OTA_LINK}\`
-            
-            - **Bundle ID:** ${BUNDLE_ID:-com.google.ios.youtube}
-            - **Uygulama Adı:** ${DISPLAY_NAME:-YouTube}
-            EOF
-            
-                      gh release create "ytl-draft-${DRAFT_NUM}" \
-                        --repo "$GITHUB_REPOSITORY" \
-                        --draft \
-                        --title "${DISPLAY_NAME:-YouTube} Draft #${DRAFT_NUM}" \
-                        --notes-file "$NOTES_FILE"
-            
-                      {
-                        echo "### 📝 Taslak Release Oluşturuldu"
-                        echo ""
-                        echo "Safari'de açacağınız OTA bağlantısı:"
-                        echo ""
-                        echo "\`${OTA_LINK}\`"
-                      } >> "$GITHUB_STEP_SUMMARY"
-                    
+              </dict>
+            </array>
+          </dict>
+          </plist>
+          EOF
+          
+                    python3 -c '
+          import html, os, sys
+          src_path, dst_path, ipa_url, b_id, title = sys.argv[1:]
+          with open(src_path, "r", encoding="utf-8") as f:
+              data = f.read()
+          data = (data
+              .replace("__IPA_URL__", html.escape(ipa_url, quote=True))
+              .replace("__BUNDLE_ID__", html.escape(b_id, quote=True))
+              .replace("__APP_TITLE__", html.escape(title, quote=True)))
+          with open(dst_path, "w", encoding="utf-8") as f:
+              f.write(data)
+          ' manifest.plist manifest.plist "$IPA_URL" "$APP_BUNDLE_ID" "$APP_TITLE"
+          
+                    gh release upload "$ASSET_TAG" manifest.plist --clobber --repo "$GITHUB_REPOSITORY"
+          
+                    DRAFT_NUM="1"
+                    while gh release view "ytl-draft-${DRAFT_NUM}" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; do
+                      DRAFT_NUM="$((DRAFT_NUM + 1))"
+                    done
+          
+                    NOTES_FILE="$RUNNER_TEMP/draft_notes.md"
+                    cat <<EOF > "$NOTES_FILE"
+          ### 📱 OTA Kurulum Bağlantısı
+          Safari üzerinden açın:
+          
+          \`${OTA_LINK}\`
+          
+          - **IPA:** ${SRC_IPA_NAME}
+          - **Bundle ID:** ${APP_BUNDLE_ID}
+          - **Uygulama Adı:** ${APP_TITLE}
+          EOF
+          
+                    gh release create "ytl-draft-${DRAFT_NUM}" \
+                      --repo "$GITHUB_REPOSITORY" \
+                      --draft \
+                      --title "${APP_TITLE} Draft #${DRAFT_NUM}" \
+                      --notes-file "$NOTES_FILE"
+          
+                    {
+                      echo "### 📝 Taslak Release Oluşturuldu"
+                      echo ""
+                      echo "Safari'de açacağınız OTA bağlantısı:"
+                      echo ""
+                      echo "\`${OTA_LINK}\`"
+                    } >> "$GITHUB_STEP_SUMMARY"
       - name: Job Summary
         run: |
           {
