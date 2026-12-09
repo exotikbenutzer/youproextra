@@ -426,22 +426,94 @@ jobs:
             fi
           done
           ipa_name="YTKACE_${YT_VERSION}_${YTKACE_VERSION}.ipa"
-          cyan -i youtube.ipa -o "$ipa_name" -uwesf "${tweaks[@]}" -n "$DISPLAY_NAME" -b "$BUNDLE_ID"
+          cyan -i youtube.ipa -o "$ipa_name" -uwsf "${tweaks[@]}" -n "$DISPLAY_NAME" -b "$BUNDLE_ID"
           echo "IPA_NAME=$ipa_name" >> "$GITHUB_ENV"
 
-      - name: Create a Draft Release
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Package Built IPA as Artifact
+        id: package_ipa
+        if: ${{ success() }}
         run: |
-          i=1
-          while gh release view "ytkace-ipa${i}" --repo "$GITHUB_REPOSITORY" &>/dev/null; do
-            i=$(( i + 1 ))
-          done
-          gh release create "ytkace-ipa${i}" \
-            --repo "$GITHUB_REPOSITORY" \
-            --title "${IPA_NAME%.ipa}" \
-            --draft \
-            "$IPA_NAME"
+          set -euo pipefail
+
+          IPA_PATH="$(find . -maxdepth 4 -name '*.ipa' -type f -size +1M -print0 2>/dev/null \
+            | xargs -0 ls -t 2>/dev/null | head -n 1 || true)"
+
+          if [ -z "${IPA_PATH:-}" ] || [ ! -s "$IPA_PATH" ]; then
+            echo "::error::Derlenmis veya hazirlanmis gecerli bir .ipa dosyasi bulunamadi!"
+            exit 1
+          fi
+
+          unzip -tq "$IPA_PATH" >/dev/null
+
+          rm -rf dispatch_bundle
+          mkdir -p dispatch_bundle
+          cp "$IPA_PATH" dispatch_bundle/package.ipa
+
+          echo "FOUND_IPA=$IPA_PATH" >> "$GITHUB_ENV"
+          echo "Paketlenecek IPA: $IPA_PATH"
+
+      - name: Upload IPA Artifact (No Release Created)
+        if: ${{ success() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: built-ipa-package
+          path: dispatch_bundle/package.ipa
+          if-no-files-found: error
+
+      - name: Dispatch IPA to Central Repo
+        if: ${{ success() }}
+        env:
+          CENTRAL_TOKEN: ${{ secrets.CENTRAL_DISPATCH_TOKEN }}
+          CENTRAL_REPO: "exotikbenutzer/edelsigner"
+          SOURCE_REPO: ${{ github.repository }}
+          SOURCE_RUN_ID: ${{ github.run_id }}
+          ARTIFACT_NAME: "built-ipa-package"
+          APP_SLUG: ""
+          INJECT_FBP: "false"
+          INJECT_ZX: "true"
+          SIGN_TARGET: "both"
+        run: |
+          set -euo pipefail
+
+          if [ -z "${CENTRAL_TOKEN:-}" ]; then
+            echo "::error::CENTRAL_DISPATCH_TOKEN secret'i tanimli degil!"
+            exit 1
+          fi
+
+          if [[ "$CENTRAL_REPO" != */* ]] || [[ "$CENTRAL_REPO" == *"KULLANICI_ADIN"* ]]; then
+            echo "::error::CENTRAL_REPO degerini 'kullanici/repo' formatinda guncelleyin!"
+            exit 1
+          fi
+
+          PAYLOAD="$(python3 - <<'PY'
+          import json, os
+          
+          def to_bool(val: str) -> bool:
+              return str(val).strip().lower() in ("1", "true", "yes", "on")
+          
+          payload = {
+              "event_type": "ipa-ready",
+              "client_payload": {
+                  "source_repo": os.environ["SOURCE_REPO"],
+                  "source_run_id": os.environ["SOURCE_RUN_ID"],
+                  "artifact_name": os.environ["ARTIFACT_NAME"],
+                  "app_slug": os.environ.get("APP_SLUG", "").strip(),
+                  "inject_fbp_notify_bridge": to_bool(os.environ.get("INJECT_FBP", "false")),
+                  "inject_zx_plugins": to_bool(os.environ.get("INJECT_ZX", "true")),
+                  "sign_target": os.environ.get("SIGN_TARGET", "both").strip() or "both"
+              }
+          }
+          print(json.dumps(payload))
+          PY
+          )"
+
+          curl -fsSL -X POST \
+            -H "Authorization: Bearer ${CENTRAL_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${CENTRAL_REPO}/dispatches" \
+            -d "$PAYLOAD"
+
+          echo "Ana repo tetiklendi: ${CENTRAL_REPO} (kaynak run_id=${SOURCE_RUN_ID})"
 
       - name: Job Summary
         run: |
