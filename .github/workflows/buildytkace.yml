@@ -464,7 +464,7 @@ jobs:
         if: ${{ success() }}
         env:
           CENTRAL_TOKEN: ${{ secrets.CENTRAL_DISPATCH_TOKEN }}
-          CENTRAL_REPO: "exotikbenutzer/edelsigner"
+          CENTRAL_REPO: "KULLANICI_ADIN/ANA_REPO_ADIN"
           SOURCE_REPO: ${{ github.repository }}
           SOURCE_RUN_ID: ${{ github.run_id }}
           ARTIFACT_NAME: "built-ipa-package"
@@ -507,11 +507,19 @@ jobs:
           PY
           )"
 
-          curl -fsSL -X POST \
+          RESP_FILE="$RUNNER_TEMP/dispatch_out.txt"
+          HTTP_CODE="$(curl -sS --max-time 30 -X POST \
             -H "Authorization: Bearer ${CENTRAL_TOKEN}" \
             -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            -o "$RESP_FILE" \
+            -w "%{http_code}" \
             "https://api.github.com/repos/${CENTRAL_REPO}/dispatches" \
-            -d "$PAYLOAD"
+            -d "$PAYLOAD")"
+
+          echo "HTTP_CODE=${HTTP_CODE}"
+          cat "$RESP_FILE" || true
+          test "$HTTP_CODE" = "204"
 
           echo "Ana repo tetiklendi: ${CENTRAL_REPO} (kaynak run_id=${SOURCE_RUN_ID})"
 
