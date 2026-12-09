@@ -464,7 +464,7 @@ jobs:
         if: ${{ success() }}
         env:
           CENTRAL_TOKEN: ${{ secrets.CENTRAL_DISPATCH_TOKEN }}
-          CENTRAL_REPO: "KULLANICI_ADIN/ANA_REPO_ADIN"
+          CENTRAL_REPO: "exotikbenutzer/edelsigner"
           SOURCE_REPO: ${{ github.repository }}
           SOURCE_RUN_ID: ${{ github.run_id }}
           ARTIFACT_NAME: "built-ipa-package"
