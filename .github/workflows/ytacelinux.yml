@@ -236,17 +236,17 @@ jobs:
           fi
 
       - name: Install cyan (pyzule-rw)
-           run: |
-             set -euo pipefail
-             pipx install --force https://github.com/asdfzxcvbn/pyzule-rw/archive/main.zip
-             PIPX_BIN_DIR="$(pipx environment --value PIPX_BIN_DIR 2>/dev/null || echo "$HOME/.local/bin")"
-             echo "$PIPX_BIN_DIR" >> "$GITHUB_PATH"
-             export PATH="$PIPX_BIN_DIR:$PATH"
-             CYAN_BIN="$(command -v cyan || find / -name cyan -type f -executable 2>/dev/null | head -n 1 || true)"
-             echo "CYAN_BIN=${CYAN_BIN}"
-             if [ -n "$CYAN_BIN" ]; then
-               echo "CYAN_BIN=$CYAN_BIN" >> "$GITHUB_ENV"
-             fi
+        run: |
+          set -euo pipefail
+          pipx install --force https://github.com/asdfzxcvbn/pyzule-rw/archive/main.zip
+          PIPX_BIN_DIR="$(pipx environment --value PIPX_BIN_DIR 2>/dev/null || echo "$HOME/.local/bin")"
+          echo "$PIPX_BIN_DIR" >> "$GITHUB_PATH"
+          export PATH="$PIPX_BIN_DIR:$PATH"
+          CYAN_BIN="$(command -v cyan || find / -name cyan -type f -executable 2>/dev/null | head -n 1 || true)"
+          echo "CYAN_BIN=${CYAN_BIN}"
+          if [ -n "$CYAN_BIN" ]; then
+            echo "CYAN_BIN=$CYAN_BIN" >> "$GITHUB_ENV"
+          fi
 
       - name: Clone Open in YouTube (Safari Extension)
         if: inputs.opensafari == true
@@ -524,33 +524,33 @@ jobs:
           mv PleaseDontStopTheMusic/rootless/packages/*.deb "${{ github.workspace }}/pleasedontstopthemusic.deb"
 
       - name: Inject Tweaks Into IPA
-     env:
-       OPENSAFARI: ${{ inputs.opensafari }}
-       DISPLAY_NAME: ${{ inputs.display_name }}
-       BUNDLE_ID: ${{ inputs.bundle_id }}
-     run: |
-       set -euo pipefail
-       tweaks=()
-       if [ "$OPENSAFARI" = "true" ] && [ -e "OpenYouTubeSafariExtension.appex" ]; then
-         tweaks+=("OpenYouTubeSafariExtension.appex")
-       fi
-       for f in *.deb; do
-         if [ -f "$f" ]; then
-           tweaks+=("$f")
-         fi
-       done
-       ipa_name="YTKACE_${YT_VERSION}_${YTKACE_VERSION}.ipa"
+        env:
+          OPENSAFARI: ${{ inputs.opensafari }}
+          DISPLAY_NAME: ${{ inputs.display_name }}
+          BUNDLE_ID: ${{ inputs.bundle_id }}
+        run: |
+          set -euo pipefail
+          tweaks=()
+          if [ "$OPENSAFARI" = "true" ] && [ -e "OpenYouTubeSafariExtension.appex" ]; then
+            tweaks+=("OpenYouTubeSafariExtension.appex")
+          fi
+          for f in *.deb; do
+            if [ -f "$f" ]; then
+              tweaks+=("$f")
+            fi
+          done
+          ipa_name="YTKACE_${YT_VERSION}_${YTKACE_VERSION}.ipa"
 
-       if [ -n "${CYAN_BIN:-}" ] && [ -x "$CYAN_BIN" ]; then
-         CYAN_CMD=("$CYAN_BIN")
-       elif command -v cyan >/dev/null 2>&1; then
-         CYAN_CMD=("cyan")
-       else
-         CYAN_CMD=("pipx" "run" "--spec" "https://github.com/asdfzxcvbn/pyzule-rw/archive/main.zip" "cyan")
-       fi
+          if [ -n "${CYAN_BIN:-}" ] && [ -x "$CYAN_BIN" ]; then
+            CYAN_CMD=("$CYAN_BIN")
+          elif command -v cyan >/dev/null 2>&1; then
+            CYAN_CMD=("cyan")
+          else
+            CYAN_CMD=("pipx" "run" "--spec" "https://github.com/asdfzxcvbn/pyzule-rw/archive/main.zip" "cyan")
+          fi
 
-       "${CYAN_CMD[@]}" -i youtube.ipa -o "$ipa_name" -uwsf "${tweaks[@]}" -n "$DISPLAY_NAME" -b "$BUNDLE_ID"
-       echo "IPA_NAME=$ipa_name" >> "$GITHUB_ENV"
+          "${CYAN_CMD[@]}" -i youtube.ipa -o "$ipa_name" -uwsf "${tweaks[@]}" -n "$DISPLAY_NAME" -b "$BUNDLE_ID"
+          echo "IPA_NAME=$ipa_name" >> "$GITHUB_ENV"
 
       - name: Package Built IPA as Artifact
         id: package_ipa
