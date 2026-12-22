@@ -395,20 +395,6 @@ jobs:
         run: |
           set -euo pipefail
           git clone --quiet --depth=1 https://github.com/fosterbarnes/YTweaks.git
-          python3 - <<'PY'
-          from pathlib import Path
-
-          source_path = Path("YTweaks/Settings.x")
-          source = source_path.read_text()
-          availability_check = "if (@available(iOS 13.4, *))"
-          replacement = "if ([[NSProcessInfo processInfo] isOperatingSystemAtLeastVersion:(NSOperatingSystemVersion){13, 4, 0}])"
-          matches = source.count(availability_check)
-          if matches != 2:
-              raise SystemExit(
-                  f"Expected exactly 2 iOS 13.4 availability checks in {source_path}, found {matches}"
-              )
-          source_path.write_text(source.replace(availability_check, replacement))
-          PY
           make -C YTweaks clean package DEBUG=0 FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless
           mv YTweaks/packages/*.deb "${{ github.workspace }}/ytweaks.deb"
 
