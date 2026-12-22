@@ -456,11 +456,21 @@ jobs:
               return true;
           }
           EOF
-          if grep -q 'FILES\s*=' YTLowContrastMode/Makefile; then
-            sed -i 's/\(FILES\s*=.*\)/\1 os_avail_shim.c/' YTLowContrastMode/Makefile
-          else
-            printf '\nYTLowContrastMode_FILES += os_avail_shim.c\n' >> YTLowContrastMode/Makefile
-          fi
+          python3 - <<'PY'
+          from pathlib import Path
+
+          makefile = Path("YTLowContrastMode/Makefile")
+          contents = makefile.read_text()
+          marker = "include $(THEOS_MAKE_PATH)/tweak.mk"
+          if contents.count(marker) != 1:
+              raise SystemExit(f"Expected exactly one {marker!r} in {makefile}")
+          contents = contents.replace(
+              marker,
+              "LowContrastMode_FILES += os_avail_shim.c\n\n" + marker,
+              1,
+          )
+          makefile.write_text(contents)
+          PY
           make -C YTLowContrastMode clean package DEBUG=0 FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless ARCHS=arm64
           mv YTLowContrastMode/packages/*.deb "${{ github.workspace }}/ytlowcontrastmode.deb"
 
