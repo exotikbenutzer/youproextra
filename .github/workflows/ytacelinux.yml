@@ -411,7 +411,7 @@ jobs:
         run: |
           set -euo pipefail
           git clone --quiet --depth=1 https://github.com/therealFoxster/DontEatMyContent.git
-          make -C DontEatMyContent clean package DEBUG=0 FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless
+          make -C DontEatMyContent clean package DEBUG=0 FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless ADDITIONAL_LDFLAGS="-Wl,-allow_duplicate_symbols"
           mv DontEatMyContent/packages/*.deb "${{ github.workspace }}/demc.deb"
 
       - name: Clone and Build YTLowContrastMode
