@@ -395,8 +395,8 @@ jobs:
         run: |
           set -euo pipefail
           git clone --quiet --depth=1 https://github.com/fosterbarnes/YTweaks.git
-          python3 - <<'PY'
-          from pathlib import Path
+          make -C YTweaks clean package DEBUG=0 FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless ARCHS=arm64 TARGET=iphone:clang:latest:14.0
+          mv YTweaks/packages/*.deb "${{ github.workspace }}/ytweaks.deb"
 
           settings = Path("YTweaks/Settings.x")
           source = settings.read_text()
