@@ -451,7 +451,8 @@ jobs:
           cat <<'EOF' > YTLowContrastMode/os_avail_shim.c
           #include <stdbool.h>
           __attribute__((visibility("hidden")))
-          bool ___isOSVersionAtLeast(int major, int minor, int patch) {
+          bool os_version_at_least_shim(int major, int minor, int patch) __asm__("___isOSVersionAtLeast");
+          bool os_version_at_least_shim(int major, int minor, int patch) {
               (void)major; (void)minor; (void)patch;
               return true;
           }
@@ -473,7 +474,6 @@ jobs:
           PY
           make -C YTLowContrastMode clean package DEBUG=0 FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless ARCHS=arm64
           mv YTLowContrastMode/packages/*.deb "${{ github.workspace }}/ytlowcontrastmode.deb"
-
 
       - name: Clone and Build YTHoldForSpeed
         if: inputs.ythold == true && steps.cache_tweaks.outputs.cache_ythold_hit != 'true'
