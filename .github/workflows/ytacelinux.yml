@@ -443,13 +443,27 @@ jobs:
           make -C DontEatMyContent clean package DEBUG=0 FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless
           mv DontEatMyContent/packages/*.deb "${{ github.workspace }}/demc.deb"
 
-      - name: Clone and Build YTLowContrastMode
+            - name: Clone and Build YTLowContrastMode
         if: inputs.ytlowcontrastmode == true && steps.cache_tweaks.outputs.cache_ytlowcontrastmode_hit != 'true'
         run: |
           set -euo pipefail
           git clone --quiet --depth=1 https://github.com/Mark02-2012/YTLowContrastMode.git
+          cat <<'EOF' > YTLowContrastMode/os_avail_shim.c
+#include <stdbool.h>
+__attribute__((visibility("hidden")))
+bool ___isOSVersionAtLeast(int major, int minor, int patch) {
+    (void)major; (void)minor; (void)patch;
+    return true;
+}
+EOF
+          if grep -q 'FILES\s*=' YTLowContrastMode/Makefile; then
+            sed -i 's/\(FILES\s*=.*\)/\1 os_avail_shim.c/' YTLowContrastMode/Makefile
+          else
+            printf '\nYTLowContrastMode_FILES += os_avail_shim.c\n' >> YTLowContrastMode/Makefile
+          fi
           make -C YTLowContrastMode clean package DEBUG=0 FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless ARCHS=arm64
           mv YTLowContrastMode/packages/*.deb "${{ github.workspace }}/ytlowcontrastmode.deb"
+
 
       - name: Clone and Build YTHoldForSpeed
         if: inputs.ythold == true && steps.cache_tweaks.outputs.cache_ythold_hit != 'true'
