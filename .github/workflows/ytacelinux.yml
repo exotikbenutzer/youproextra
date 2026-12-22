@@ -131,7 +131,7 @@ jobs:
     permissions:
       contents: write
     env:
-      SDK_VERSION: '26.5'
+      SDK_VERSION: '16.5'
       THEOS: ${{ github.workspace }}/theos
       PATH: ${{ github.workspace }}/theos/bin:/home/linuxbrew/.linuxbrew/bin:/usr/local/bin:/usr/bin:/bin
     steps:
@@ -226,7 +226,7 @@ jobs:
           test -d "$THEOS/sdks/iPhoneOS${SDK_VERSION}.sdk"
           if [ ! -x "$THEOS/toolchain/linux/iphone/bin/clang" ]; then
             mkdir -p "$THEOS/toolchain"
-            curl -fsSL https://github.com/L1ghtmann/llvm-project/releases/latest/download/iOSToolchain-x86_64.tar.xz |
+            curl -fsSL https://github.com/L1ghtmann/llvm-project/releases/download/test-210562a/iOSToolchain-x86_64.tar.xz |
               tar -xJ -C "$THEOS/toolchain"
           fi
           test -x "$THEOS/toolchain/linux/iphone/bin/clang"

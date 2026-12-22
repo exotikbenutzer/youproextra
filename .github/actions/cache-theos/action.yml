@@ -9,7 +9,7 @@ inputs:
   sdk_version:
     description: iOS SDK version bundled into Theos (part of the cache key)
     required: false
-    default: '26.5'
+    default: '16.5'
 
 outputs:
   cache-hit:
@@ -42,7 +42,7 @@ runs:
       uses: actions/cache@v6
       with:
         path: ${{ github.workspace }}/theos
-        key: theos-${{ steps.resolve.outputs.sha }}-sdk${{ inputs.sdk_version }}
+        key: theos-${{ steps.resolve.outputs.sha }}-sdk${{ inputs.sdk_version }}-toolchain-test-210562a
 
     - name: Clone Theos
       if: steps.cache.outputs.cache-hit != 'true'
@@ -87,6 +87,6 @@ runs:
           exit 0
         fi
         mkdir -p "$THEOS/toolchain"
-        curl -fsSL https://github.com/L1ghtmann/llvm-project/releases/latest/download/iOSToolchain-x86_64.tar.xz |
+        curl -fsSL https://github.com/L1ghtmann/llvm-project/releases/download/test-210562a/iOSToolchain-x86_64.tar.xz |
           tar -xJ -C "$THEOS/toolchain"
         test -x "$THEOS/toolchain/linux/iphone/bin/clang"
