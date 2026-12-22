@@ -411,8 +411,34 @@ jobs:
         run: |
           set -euo pipefail
           git clone --quiet --depth=1 https://github.com/therealFoxster/DontEatMyContent.git
-          make -C DontEatMyContent clean package DEBUG=0 FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless ADDITIONAL_LDFLAGS="-Wl,-allow_duplicate_symbols"
-          mv DontEatMyContent/packages/*.deb "${{ github.workspace }}/demc.deb"
+
+          echo "--- constant tanimlari ---"
+          grep -rnE '\bconstant\b' DontEatMyContent/ || true
+
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          
+          root = Path("DontEatMyContent")
+          patterns = [
+              (re.compile(r'(?m)^(\s*)(NSString\s*\*\s*const\s+constant\b)'), r'\1static \2'),
+              (re.compile(r'(?m)^(\s*)(static\s+NSString\s*\*\s*const\s+constant\b)'), r'\1__attribute__((unused)) \2'),
+              (re.compile(r'(?m)^(\s*)(const\s+[^\n;]*\bconstant\b)'), r'\1static \2'),
+          ]
+          
+          for path in root.rglob("*"):
+              if path.suffix in {".h", ".m", ".mm", ".c", ".cpp", ".x", ".xm"} and path.is_file():
+                  text = path.read_text(encoding="utf-8", errors="ignore")
+                  orig = text
+                  for pat, repl in patterns:
+                      text = pat.sub(repl, text)
+                  if text != orig:
+                      path.write_text(text, encoding="utf-8")
+                      print(f"Patched: {path}")
+          PY
+          
+                    make -C DontEatMyContent clean package DEBUG=0 FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless
+                    mv DontEatMyContent/packages/*.deb "${{ github.workspace }}/demc.deb"
 
       - name: Clone and Build YTLowContrastMode
         if: inputs.ytlowcontrastmode == true && steps.cache_tweaks.outputs.cache_ytlowcontrastmode_hit != 'true'
