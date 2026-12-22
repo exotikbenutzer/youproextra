@@ -57,13 +57,17 @@ runs:
         git submodule update --quiet --init --recursive --depth=1
 
     - name: Download iOS SDK
-      if: steps.cache.outputs.cache-hit != 'true'
       shell: bash
       env:
         THEOS: ${{ github.workspace }}/theos
         SDK_VERSION: ${{ inputs.sdk_version }}
       run: |
+        test -d "$THEOS" || exit 1
+        if [ -d "$THEOS/sdks/iPhoneOS${SDK_VERSION}.sdk" ]; then
+          exit 0
+        fi
         sdk_repo="$RUNNER_TEMP/iOS-SDKs"
+        rm -rf "$sdk_repo"
         git clone --quiet --depth=1 -n --filter=tree:0 https://github.com/xybp888/iOS-SDKs.git "$sdk_repo"
         cd "$sdk_repo"
         git sparse-checkout set --no-cone "iPhoneOS${SDK_VERSION}.sdk"
@@ -72,3 +76,17 @@ runs:
         mv "iPhoneOS${SDK_VERSION}.sdk" "$THEOS/sdks/"
         test -d "$THEOS/sdks/iPhoneOS${SDK_VERSION}.sdk"
         rm -rf "$sdk_repo"
+
+    - name: Download iOS Toolchain
+      shell: bash
+      env:
+        THEOS: ${{ github.workspace }}/theos
+      run: |
+        test -d "$THEOS" || exit 1
+        if [ -x "$THEOS/toolchain/linux/iphone/bin/clang" ]; then
+          exit 0
+        fi
+        mkdir -p "$THEOS/toolchain"
+        curl -fsSL https://github.com/L1ghtmann/llvm-project/releases/latest/download/iOSToolchain-x86_64.tar.xz |
+          tar -xJ -C "$THEOS/toolchain"
+        test -x "$THEOS/toolchain/linux/iphone/bin/clang"
