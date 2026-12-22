@@ -57,13 +57,17 @@ runs:
         git submodule update --quiet --init --recursive --depth=1
 
     - name: Download iOS SDK
-      if: steps.cache.outputs.cache-hit != 'true'
       shell: bash
       env:
         THEOS: ${{ github.workspace }}/theos
         SDK_VERSION: ${{ inputs.sdk_version }}
       run: |
+        test -d "$THEOS" || exit 1
+        if [ -d "$THEOS/sdks/iPhoneOS${SDK_VERSION}.sdk" ]; then
+          exit 0
+        fi
         sdk_repo="$RUNNER_TEMP/iOS-SDKs"
+        rm -rf "$sdk_repo"
         git clone --quiet --depth=1 -n --filter=tree:0 https://github.com/xybp888/iOS-SDKs.git "$sdk_repo"
         cd "$sdk_repo"
         git sparse-checkout set --no-cone "iPhoneOS${SDK_VERSION}.sdk"
