@@ -1,0 +1,543 @@
+name: Build YTKACE IPA (Linux)
+on:
+  workflow_dispatch:
+    inputs:
+      ipa_url:
+        description: "URL to the decrypted IPA file"
+        default: ""
+        required: true
+        type: string
+
+      display_name:
+        description: "App Name (Optional)"
+        default: "YouTube"
+        required: true
+        type: string
+
+      bundle_id:
+        description: "Bundle ID (Optional)"
+        default: "com.google.ios.youtube"
+        required: true
+        type: string
+
+      opensafari:
+        description: "Integrate Open in YouTube (Safari Extension)"
+        default: true
+        required: false
+        type: boolean
+
+      demc:
+        description: "Integrate DontEatMyContent"
+        default: true
+        required: false
+        type: boolean
+
+      ytlowcontrastmode:
+        description: "Integrate YTLowContrastMode(iOS 15+)"
+        default: true
+        required: false
+        type: boolean
+
+      youpip:
+        description: "Integrate YouPiP"
+        default: true
+        required: false
+        type: boolean
+
+      ytuhd:
+        description: "Integrate YTUHD(21.25.5+ incompatible)"
+        default: false
+        required: false
+        type: boolean
+
+      ryd:
+        description: "Integrate Return YouTube Dislikes"
+        default: true
+        required: false
+        type: boolean
+
+      ytabconfig:
+        description: "Integrate YTABConfig"
+        default: true
+        required: false
+        type: boolean
+
+      youquality:
+        description: "Integrate YouQuality"
+        default: true
+        required: false
+        type: boolean
+
+      youchoose:
+        description: "Integrate YouChooseQuality"
+        default: true
+        required: false
+        type: boolean
+
+      ytweaks:
+        description: "Integrate YTweaks(20.10.4+)"
+        default: true
+        required: false
+        type: boolean
+
+      yougetcaption:
+        description: "Integrate YouGetCaption"
+        default: true
+        required: false
+        type: boolean
+
+      ythold:
+        description: "Integrate YTHoldForSpeed(iOS14+)"
+        default: false
+        required: false
+        type: boolean
+
+      volumeboost:
+        description: "Integrate VolumeBoostYT(iOS16+)"
+        default: false
+        required: false
+        type: boolean
+
+      nativeshare:
+        description: "Integrate YTNativeShare(19.35.3+)"
+        default: false
+        required: false
+        type: boolean
+
+      youfixplaybackissues:
+        description: "Integrate YouFixPlaybackIssues(iOS16+)"
+        default: false
+        required: false
+        type: boolean
+
+      pleasedontstopthemusic:
+        description: "Integrate PleaseDontStopTheMusic"
+        default: false
+        required: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build YTKACE IPA (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: write
+    env:
+      SDK_VERSION: '26.5'
+      THEOS: ${{ github.workspace }}/theos
+      PATH: ${{ github.workspace }}/theos/bin:/home/linuxbrew/.linuxbrew/bin:/usr/local/bin:/usr/bin:/bin
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Hide Sensitive Inputs
+        uses: levibostian/action-hide-sensitive-inputs@v1
+        with:
+          exclude_inputs: bundle_id,display_name,youpip,ytuhd,ryd,ytabconfig,youquality,ytweaks,yougetcaption,demc,ytlowcontrastmode,youchoose,ythold,volumeboost,nativeshare,opensafari,pleasedontstopthemusic,youfixplaybackissues
+
+      - name: Install Linux Dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential clang lld make cmake ninja-build git curl wget unzip zip \
+            file jq python3 python3-pip python3-venv pipx dpkg-dev fakeroot perl \
+            ca-certificates libssl-dev zlib1g-dev liblzma-dev
+
+      - name: Download and Validate IPA
+        env:
+          IPA_URL: ${{ inputs.ipa_url }}
+        run: |
+          set -euo pipefail
+          download() {
+            rm -f "$2"
+            if wget --quiet --no-verbose --tries=3 --waitretry=2 -O "$2" "$1"; then
+              return 0
+            fi
+            echo "::warning::wget failed for $2, retrying with curl"
+            rm -f "$2"
+            curl --fail --location --silent --show-error --retry 3 --retry-delay 2 -o "$2" "$1"
+          }
+          download "$IPA_URL" youtube.ipa
+          file_type=$(file --mime-type -b youtube.ipa)
+          if [[ "$file_type" != "application/x-ios-app" && "$file_type" != "application/zip" ]]; then
+            echo "::error::Validation failed: The downloaded file is not a valid IPA. Detected type: $file_type."
+            exit 1
+          fi
+
+      - name: Get YouTube Version (Python plistlib)
+        run: |
+          set -euo pipefail
+          plist_dir="$RUNNER_TEMP/ytplist"
+          mkdir -p "$plist_dir"
+          unzip -q -j -o youtube.ipa "Payload/YouTube.app/Info.plist" -d "$plist_dir"
+          yt_version="$(python3 - "$plist_dir/Info.plist" <<'PY'
+import plistlib, re, sys
+with open(sys.argv[1], "rb") as f:
+    data = plistlib.load(f)
+val = str(data.get("CFBundleVersion", "")).strip()
+val = re.sub(r'[^A-Za-z0-9._+~-]', '_', val)
+print(val)
+PY
+)"
+          rm -rf "$plist_dir"
+          if [ -z "$yt_version" ]; then
+            echo "::error::Could not read CFBundleVersion from the IPA's Info.plist"
+            exit 1
+          fi
+          echo "YT_VERSION=$yt_version" >> "$GITHUB_ENV"
+
+      - name: Get Commit Hashes
+        id: commit_hashes
+        uses: ./.github/actions/get-commit-hashes
+        with:
+          demc: ${{ inputs.demc }}
+          ytlowcontrastmode: ${{ inputs.ytlowcontrastmode }}
+          ythold: ${{ inputs.ythold }}
+          volumeboost: ${{ inputs.volumeboost }}
+          nativeshare: ${{ inputs.nativeshare }}
+          pleasedontstopthemusic: ${{ inputs.pleasedontstopthemusic }}
+
+      - name: Setup Theos (Linux)
+        run: |
+          set -euo pipefail
+          if [ ! -d "$THEOS" ]; then
+            git clone --recursive --depth=1 https://github.com/theos/theos.git "$THEOS"
+          fi
+          mkdir -p "$THEOS/bin" "$THEOS/sdks" "$THEOS/include"
+          if [ ! -x "$THEOS/bin/ldid" ]; then
+            curl -fsSL -o "$THEOS/bin/ldid" https://github.com/ProcursusTeam/ldid/releases/latest/download/ldid_linux_x86_64 || true
+            chmod +x "$THEOS/bin/ldid" || true
+          fi
+
+      - name: Install cyan (pyzule-rw)
+        run: |
+          set -euo pipefail
+          pipx install --force https://github.com/asdfzxcvbn/pyzule-rw/archive/main.zip
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Clone Open in YouTube (Safari Extension)
+        if: inputs.opensafari == true
+        run: |
+          set -euo pipefail
+          git clone --quiet -n --depth=1 --filter=tree:0 https://github.com/BillyCurtis/OpenYouTubeSafariExtension.git
+          cd OpenYouTubeSafariExtension
+          git sparse-checkout set --no-cone OpenYouTubeSafariExtension.appex
+          git checkout
+          mv ./*.appex "${{ github.workspace }}/"
+
+      - name: Clone YouTubeHeader
+        env:
+          DEMC: ${{ inputs.demc }}
+        run: |
+          set -euo pipefail
+          rm -rf "$THEOS/include/YouTubeHeader"
+          git clone --quiet --depth=1 https://github.com/PoomSmart/YouTubeHeader.git "$THEOS/include/YouTubeHeader"
+          if [ "$DEMC" = "true" ]; then
+            rm -rf "$THEOS/include/YTHeaders"
+            cp -r "$THEOS/include/YouTubeHeader" "$THEOS/include/YTHeaders"
+          fi
+
+      - name: Clone PSHeader
+        run: |
+          set -euo pipefail
+          rm -rf "$THEOS/include/PSHeader"
+          git clone --quiet --depth=1 https://github.com/PoomSmart/PSHeader.git "$THEOS/include/PSHeader"
+
+      - name: Clone YTVideoOverlay
+        run: |
+          set -euo pipefail
+          git clone --quiet --depth=1 https://github.com/PoomSmart/YTVideoOverlay.git
+
+      - name: Cache Tweaks
+        id: cache_tweaks
+        uses: ./.github/actions/cache-tweaks
+        with:
+          sdk_version: ${{ env.SDK_VERSION }}
+          youpip: ${{ inputs.youpip }}
+          ytuhd: ${{ inputs.ytuhd }}
+          ryd: ${{ inputs.ryd }}
+          ytabconfig: ${{ inputs.ytabconfig }}
+          youquality: ${{ inputs.youquality }}
+          youchoose: ${{ inputs.youchoose }}
+          ytweaks: ${{ inputs.ytweaks }}
+          yougetcaption: ${{ inputs.yougetcaption }}
+          demc: ${{ inputs.demc }}
+          ytlowcontrastmode: ${{ inputs.ytlowcontrastmode }}
+          ythold: ${{ inputs.ythold }}
+          volumeboost: ${{ inputs.volumeboost }}
+          nativeshare: ${{ inputs.nativeshare }}
+          pleasedontstopthemusic: ${{ inputs.pleasedontstopthemusic }}
+          youpip_commit: ${{ steps.commit_hashes.outputs.youpip }}
+          ytuhd_commit: ${{ steps.commit_hashes.outputs.ytuhd }}
+          ryd_commit: ${{ steps.commit_hashes.outputs.ryd }}
+          ygs_commit: ${{ steps.commit_hashes.outputs.ygs }}
+          ytvo_commit: ${{ steps.commit_hashes.outputs.ytvo }}
+          youchoose_commit: ${{ steps.commit_hashes.outputs.youchoose }}
+          ytweaks_commit: ${{ steps.commit_hashes.outputs.ytweaks }}
+          yougetcaption_commit: ${{ steps.commit_hashes.outputs.yougetcaption }}
+          ytabconfig_commit: ${{ steps.commit_hashes.outputs.ytabconfig }}
+          youquality_commit: ${{ steps.commit_hashes.outputs.youquality }}
+          demc_commit: ${{ steps.commit_hashes.outputs.demc }}
+          ytlowcontrastmode_commit: ${{ steps.commit_hashes.outputs.ytlowcontrastmode }}
+          ythold_commit: ${{ steps.commit_hashes.outputs.ythold }}
+          volumeboost_commit: ${{ steps.commit_hashes.outputs.volumeboost }}
+          nativeshare_commit: ${{ steps.commit_hashes.outputs.nativeshare }}
+          youfixplaybackissues: ${{ inputs.youfixplaybackissues }}
+          youfixplaybackissues_commit: ${{ steps.commit_hashes.outputs.youfixplaybackissues }}
+          pleasedontstopthemusic_commit: ${{ steps.commit_hashes.outputs.pleasedontstopthemusic }}
+
+      - name: Build YTVideoOverlay
+        if: steps.cache_tweaks.outputs.cache_ytvo_hit != 'true'
+        run: |
+          set -euo pipefail
+          make -C YTVideoOverlay clean package DEBUG=0 FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless
+          mv YTVideoOverlay/packages/*.deb "${{ github.workspace }}/ytvo.deb"
+
+      - name: Clone and Build YTKACE
+        run: |
+          set -euo pipefail
+          git clone --quiet --depth=1 https://github.com/itzzace/ytkace.git
+          cd ytkace
+          if [ -f control ]; then ctl=control; else ctl=DEBIAN/control; fi
+          version="$(grep '^Version:' "$ctl" | awk '{print $2}' | tr -d '\r\n' | tr -c 'A-Za-z0-9._+~-' '_')"
+          if [ -z "$version" ]; then
+            echo "::error::Could not read the version from $ctl"
+            exit 1
+          fi
+          echo "YTKACE_VERSION=$version" >> "$GITHUB_ENV"
+          make clean package DEBUG=0 FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless
+          mv packages/*.deb "${{ github.workspace }}/ytkace.deb"
+
+      - name: Clone and Build YouPiP
+        if: inputs.youpip == true && steps.cache_tweaks.outputs.cache_youpip_hit != 'true'
+        run: |
+          set -euo pipefail
+          git clone --quiet --depth=1 https://github.com/PoomSmart/YouPiP.git
+          make -C YouPiP clean package DEBUG=0 FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless
+          mv YouPiP/packages/*.deb "${{ github.workspace }}/youpip.deb"
+
+      - name: Clone and Build YTUHD
+        if: inputs.ytuhd == true && steps.cache_tweaks.outputs.cache_ytuhd_hit != 'true'
+        run: |
+          set -euo pipefail
+          git clone --quiet --depth=1 https://github.com/Tonwalter888/YTUHD.git
+          make -C YTUHD clean package DEBUG=0 FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless
+          mv YTUHD/packages/*.deb "${{ github.workspace }}/ytuhd.deb"
+
+      - name: Clone and Build Return-YouTube-Dislikes
+        if: inputs.ryd == true && steps.cache_tweaks.outputs.cache_ryd_hit != 'true'
+        run: |
+          set -euo pipefail
+          git clone --quiet --depth=1 https://github.com/PoomSmart/Return-YouTube-Dislikes.git
+          make -C Return-YouTube-Dislikes clean package DEBUG=0 FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless
+          mv Return-YouTube-Dislikes/packages/*.deb "${{ github.workspace }}/ryd.deb"
+
+      - name: Clone and Build YouGroupSettings
+        if: steps.cache_tweaks.outputs.cache_ygs_hit != 'true'
+        run: |
+          set -euo pipefail
+          git clone --quiet --depth=1 https://github.com/PoomSmart/YouGroupSettings.git
+          make -C YouGroupSettings clean package DEBUG=0 FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless
+          mv YouGroupSettings/packages/*.deb "${{ github.workspace }}/ygs.deb"
+
+      - name: Clone and Build YTABConfig
+        if: inputs.ytabconfig == true && steps.cache_tweaks.outputs.cache_ytabconfig_hit != 'true'
+        run: |
+          set -euo pipefail
+          git clone --quiet --depth=1 https://github.com/PoomSmart/YTABConfig.git
+          make -C YTABConfig clean package DEBUG=0 FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless
+          mv YTABConfig/packages/*.deb "${{ github.workspace }}/ytabconfig.deb"
+
+      - name: Clone and Build YouQuality
+        if: inputs.youquality == true && steps.cache_tweaks.outputs.cache_youquality_hit != 'true'
+        run: |
+          set -euo pipefail
+          git clone --quiet --depth=1 https://github.com/PoomSmart/YouQuality.git
+          make -C YouQuality clean package DEBUG=0 FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless
+          mv YouQuality/packages/*.deb "${{ github.workspace }}/youquality.deb"
+
+      - name: Clone and Build YouChooseQuality
+        if: inputs.youchoose == true && steps.cache_tweaks.outputs.cache_youchoose_hit != 'true'
+        run: |
+          set -euo pipefail
+          git clone --quiet --depth=1 https://github.com/PoomSmart/YouChooseQuality.git
+          make -C YouChooseQuality clean package DEBUG=0 FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless
+          mv YouChooseQuality/packages/*.deb "${{ github.workspace }}/youchoose.deb"
+
+      - name: Clone and Build YTweaks
+        if: inputs.ytweaks == true && steps.cache_tweaks.outputs.cache_ytweaks_hit != 'true'
+        run: |
+          set -euo pipefail
+          git clone --quiet --depth=1 https://github.com/fosterbarnes/YTweaks.git
+          make -C YTweaks clean package DEBUG=0 FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless
+          mv YTweaks/packages/*.deb "${{ github.workspace }}/ytweaks.deb"
+
+      - name: Clone and Build YouGetCaption
+        if: inputs.yougetcaption == true && steps.cache_tweaks.outputs.cache_yougetcaption_hit != 'true'
+        run: |
+          set -euo pipefail
+          git clone --quiet --depth=1 https://github.com/PoomSmart/YouGetCaption.git
+          make -C YouGetCaption clean package DEBUG=0 FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless
+          mv YouGetCaption/packages/*.deb "${{ github.workspace }}/ygc.deb"
+
+      - name: Clone and Build DontEatMyContent
+        if: inputs.demc == true && steps.cache_tweaks.outputs.cache_demc_hit != 'true'
+        run: |
+          set -euo pipefail
+          git clone --quiet --depth=1 https://github.com/therealFoxster/DontEatMyContent.git
+          make -C DontEatMyContent clean package DEBUG=0 FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless
+          mv DontEatMyContent/packages/*.deb "${{ github.workspace }}/demc.deb"
+
+      - name: Clone and Build YTLowContrastMode
+        if: inputs.ytlowcontrastmode == true && steps.cache_tweaks.outputs.cache_ytlowcontrastmode_hit != 'true'
+        run: |
+          set -euo pipefail
+          git clone --quiet --depth=1 https://github.com/Mark02-2012/YTLowContrastMode.git
+          make -C YTLowContrastMode clean package DEBUG=0 FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless ARCHS=arm64
+          mv YTLowContrastMode/packages/*.deb "${{ github.workspace }}/ytlowcontrastmode.deb"
+
+      - name: Clone and Build YTHoldForSpeed
+        if: inputs.ythold == true && steps.cache_tweaks.outputs.cache_ythold_hit != 'true'
+        run: |
+          set -euo pipefail
+          git clone --quiet --depth=1 https://github.com/joshuaseltzer/YTHoldForSpeed.git
+          make -C YTHoldForSpeed clean package DEBUG=0 FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless ARCHS=arm64 TARGET=iphone:clang:${SDK_VERSION}:14.0
+          mv YTHoldForSpeed/packages/*.deb "${{ github.workspace }}/ythold.deb"
+
+      - name: Clone and Build VolumeBoostYT
+        if: inputs.volumeboost == true && steps.cache_tweaks.outputs.cache_volumeboost_hit != 'true'
+        run: |
+          set -euo pipefail
+          git clone --quiet --depth=1 https://github.com/mrdrvt99/VolumeBoostYT.git
+          make -C VolumeBoostYT clean package DEBUG=0 FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless
+          mv VolumeBoostYT/packages/*.deb "${{ github.workspace }}/volumeboost.deb"
+
+      - name: Clone and Build YTNativeShare
+        if: inputs.nativeshare == true && steps.cache_tweaks.outputs.cache_nativeshare_hit != 'true'
+        run: |
+          set -euo pipefail
+          git clone --quiet --depth=1 https://github.com/jkhsjdhjs/youtube-native-share.git
+          git clone --quiet --depth=1 https://github.com/protocolbuffers/protobuf.git youtube-native-share/protobuf
+          make -C youtube-native-share clean package DEBUG=0 FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless ARCHS=arm64
+          mv youtube-native-share/packages/*.deb "${{ github.workspace }}/nativeshare.deb"
+
+      - name: Clone and Build YouFixPlaybackIssues
+        if: inputs.youfixplaybackissues == true && steps.cache_tweaks.outputs.cache_youfixplaybackissues_hit != 'true'
+        run: |
+          set -euo pipefail
+          git clone --quiet --depth=1 https://github.com/mrdrvt99/YouFixPlaybackIssues.git
+          make -C YouFixPlaybackIssues/YouFixPlaybackIssues clean package DEBUG=0 FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless TARGET=iphone:clang:${SDK_VERSION}
+          mv YouFixPlaybackIssues/YouFixPlaybackIssues/packages/*.deb "${{ github.workspace }}/youfixplaybackissues.deb"
+
+      - name: Clone and Build PleaseDontStopTheMusic
+        if: inputs.pleasedontstopthemusic == true && steps.cache_tweaks.outputs.cache_pleasedontstopthemusic_hit != 'true'
+        run: |
+          set -euo pipefail
+          git clone --quiet --depth=1 https://github.com/mikey820/PleaseDontStopTheMusic.git
+          make -C PleaseDontStopTheMusic/rootless clean package DEBUG=0 FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless ARCHS=arm64
+          mv PleaseDontStopTheMusic/rootless/packages/*.deb "${{ github.workspace }}/pleasedontstopthemusic.deb"
+
+      - name: Inject Tweaks Into IPA
+        env:
+          OPENSAFARI: ${{ inputs.opensafari }}
+          DISPLAY_NAME: ${{ inputs.display_name }}
+          BUNDLE_ID: ${{ inputs.bundle_id }}
+        run: |
+          set -euo pipefail
+          tweaks=()
+          if [ "$OPENSAFARI" = "true" ] && [ -e "OpenYouTubeSafariExtension.appex" ]; then
+            tweaks+=("OpenYouTubeSafariExtension.appex")
+          fi
+          for f in *.deb; do
+            if [ -f "$f" ]; then
+              tweaks+=("$f")
+            fi
+          done
+          ipa_name="YTKACE_${YT_VERSION}_${YTKACE_VERSION}.ipa"
+          cyan -i youtube.ipa -o "$ipa_name" -uwsf "${tweaks[@]}" -n "$DISPLAY_NAME" -b "$BUNDLE_ID"
+          echo "IPA_NAME=$ipa_name" >> "$GITHUB_ENV"
+
+      - name: Package Built IPA as Artifact
+        id: package_ipa
+        if: ${{ success() }}
+        run: |
+          set -euo pipefail
+          IPA_PATH="$(find . -maxdepth 4 -name '*.ipa' -type f -size +1M -print0 2>/dev/null \
+            | xargs -0 ls -t 2>/dev/null | head -n 1 || true)"
+          if [ -z "${IPA_PATH:-}" ] || [ ! -s "$IPA_PATH" ]; then
+            echo "::error::Derlenmis veya hazirlanmis gecerli bir .ipa dosyasi bulunamadi!"
+            exit 1
+          fi
+          unzip -tq "$IPA_PATH" >/dev/null
+          rm -rf dispatch_bundle
+          mkdir -p dispatch_bundle
+          cp "$IPA_PATH" dispatch_bundle/package.ipa
+          echo "FOUND_IPA=$IPA_PATH" >> "$GITHUB_ENV"
+
+      - name: Upload IPA Artifact (No Release Created)
+        if: ${{ success() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: built-ipa-package
+          path: dispatch_bundle/package.ipa
+          if-no-files-found: error
+
+      - name: Dispatch IPA to Central Repo
+        if: ${{ success() }}
+        env:
+          CENTRAL_TOKEN: ${{ secrets.CENTRAL_DISPATCH_TOKEN }}
+          CENTRAL_REPO: "exotikbenutzer/edelsigner"
+          SOURCE_REPO: ${{ github.repository }}
+          SOURCE_RUN_ID: ${{ github.run_id }}
+          ARTIFACT_NAME: "built-ipa-package"
+          APP_SLUG: ""
+          INJECT_FBP: "false"
+          INJECT_ZX: "true"
+          SIGN_TARGET: "both"
+        run: |
+          set -euo pipefail
+          if [ -z "${CENTRAL_TOKEN:-}" ]; then
+            echo "::error::CENTRAL_DISPATCH_TOKEN secret'i bu repoda tanimli degil!"
+            exit 1
+          fi
+          PAYLOAD="$(jq -n -c \
+            --arg source_repo "$SOURCE_REPO" \
+            --arg source_run_id "$SOURCE_RUN_ID" \
+            --arg artifact_name "$ARTIFACT_NAME" \
+            --arg app_slug "$APP_SLUG" \
+            --arg sign_target "${SIGN_TARGET:-both}" \
+            --argjson fbp "$( [ "$INJECT_FBP" = "true" ] && echo true || echo false )" \
+            --argjson zx "$( [ "$INJECT_ZX" = "true" ] && echo true || echo false )" \
+            '{event_type: "ipa-ready", client_payload: {
+                source_repo: $source_repo,
+                source_run_id: $source_run_id,
+                artifact_name: $artifact_name,
+                app_slug: $app_slug,
+                inject_fbp_notify_bridge: $fbp,
+                inject_zx_plugins: $zx,
+                sign_target: $sign_target }}')"
+          API="https://api.github.com"
+          HDRS=(-H "Authorization: Bearer ${CENTRAL_TOKEN}" -H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28")
+          HTTP_CODE="$(curl -sS --max-time 30 -X POST "${HDRS[@]}" \
+            -o "$RUNNER_TEMP/dispatch_out.txt" -w "%{http_code}" \
+            "${API}/repos/${CENTRAL_REPO}/dispatches" \
+            -d "$PAYLOAD")"
+          echo "HTTP_CODE=${HTTP_CODE}"
+          test "$HTTP_CODE" = "204"
+
+      - name: Job Summary
+        run: |
+          {
+            echo '### 🛠️ Build YTKACE IPA (Linux) Complete!'
+            echo
+            echo "Draft/Artifact ready: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          } >> "$GITHUB_STEP_SUMMARY"
